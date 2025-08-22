@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Battle Royale of Shame — Arena Edition</title>
+<style>
+  :root{
+    --panel-w: 360px;         /* width of the right scoreboard panel */
+    --arena-pad: 10px;
+    --tile: 78px;             /* fighter box size */
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:#000; color:#eee; font-family:Arial, Helvetica, sans-serif;
+    overflow:hidden;
+    background: url('https://i.ibb.co/dP4R4kq/gladiator-arena-bg.jpg') no-repeat center center fixed;
+    background-size:cover;
+  }
+  body.fallback{
+    background: url('https://i.ibb.co/ncH0rQ8/gladiator-arena-2.jpg') no-repeat center center fixed;
+    background-size:cover;
+  }
+
+  /* Dark wash so UI pops */
+  .wash{position:fixed; inset:0; background:radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.75) 70%); pointer-events:none; z-index:0;}
+
+  /* Layout */
+  .layout{position:relative; display:grid; grid-template-columns: 1fr var(--panel-w); gap:12px; height:100vh; padding:10px;}
+  @media (max-width: 900px){
+    .layout{grid-template-columns: 1fr; grid-template-rows: 56vh 1fr;}
+  }
+
+  /* Arena */
+  .arena{
+    position:relative; z-index:1;
+    border:2px solid #3a0000; border-radius:14px;
+    background:rgba(0,0,0,.45);
+    box-shadow: inset 0 0 40px rgba(0,0,0,.7), 0 0 30px rgba(60,0,0,.35);
+    overflow:hidden;
+  }
+
+  /* Fighters */
+  .fighter{
+    position:absolute; width:var(--tile); height:var(--tile);
+    display:flex; align-items:center; justify-content:center;
+    border-radius:12px; font-weight:900; letter-spacing:.2px;
+    color:#fff; user-select:none;
+    background: linear-gradient(145deg, rgba(128,0,0,.9), rgba(85,0,0,.9));
+    border:1px solid rgba(255,255,255,.1);
+    box-shadow:0 6px 14px rgba(0,0,0,.55);
+    transition: transform .45s ease;
+  }
+  .fighter[data-name="Kidd"]{
+    background: linear-gradient(145deg, rgba(170,20,60,.92), rgba(110,0,35,.92));
+    border:1px solid rgba(255,170,200,.35);
+  }
+  .fighter.crowned::after{
+    content:"👑"; position:absolute; top:-26px; font-size:1.9rem;
+    text-shadow:0 0 10px gold, 0 0 18px orange;
+    animation:crownPulse 1.5s infinite;
+  }
+  @keyframes crownPulse{
+    0%{transform:translateY(0);filter:drop-shadow(0 0 6px gold)}
+    50%{transform:translateY(-2px);filter:drop-shadow(0 0 14px yellow)}
+    100%{transform:translateY(0);filter:drop-shadow(0 0 6px gold)}
+  }
+
+  /* Scoreboard Panel */
+  .panel{
+    z-index:1;
+    background:rgba(10,10,12,.85);
+    border:2px solid #2a0000; border-radius:14px;
+    box-shadow:0 6px 18px rgba(0,0,0,.5), inset 0 0 20px rgba(60,0,0,.35);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .panel-header{
+    padding:10px 14px; border-bottom:1px solid rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .title{font-weight:900; letter-spacing:.5px; color:#ff2e2e; text-shadow:0 0 8px #400;}
+  .controls{display:flex; gap:8px;}
+  .btn{
+    border:none; border-radius:10px; padding:8px 12px; font-weight:800; cursor:pointer;
+    color:#fff; background:#e21; box-shadow:0 4px 10px rgba(0,0,0,.4);
+  }
+  .btn.secondary{background:#444;}
+  .btn:disabled{opacity:.55; cursor:not-allowed}
+
+  .ranks{
+    padding:10px 12px; max-height:38%; overflow:auto; border-bottom:1px solid rgba(255,255,255,.08);
+  }
+  .rank{
+    display:flex; align-items:center; justify-content:space-between;
+    background:rgba(70,0,0,.65); margin:5px 0; padding:8px 10px; border-radius:8px;
+    font-weight:800;
+  }
+  .rank.winner{ color:gold; background:rgba(60,50,0,.35); border:1px solid rgba(255,215,0,.35);}
+  .rank.elim{ color:#ff7a7a; text-decoration:none; position:relative; }
+  .rank.elim::after{
+    content:""; position:absolute; inset:auto 6px 6px auto; width:26px; height:18px;
+    background:url('https://i.imgur.com/DyZwW8H.png') center/cover no-repeat; opacity:.45; transform:rotate(8deg);
+  }
+
+  .log{
+    padding:10px 12px; flex:1; overflow:auto;
+    scrollbar-width:thin; scrollbar-color:#aa0000 #1a1a1a;
+  }
+  .log-entry{
+    margin:6px 0; font-weight:800; color:#ff4040; line-height:1.25;
+    text-shadow:0 0 6px rgba(120,0,0,.6);
+    animation: ink 0.9s ease both;
+  }
+  @keyframes ink{
+    0%{opacity:0; letter-spacing:2px; transform:translateX(-6px)}
+    100%{opacity:1; letter-spacing:.2px; transform:translateX(0)}
+  }
+  .log-entry.flash{
+    animation: flash .7s ease, ink 0.9s ease both;
+  }
+  @keyframes flash{
+    0%{color:#fff; transform:translateX(0)}
+    25%{color:#ff2a2a; transform:translateX(-6px)}
+    50%{color:#a80000; transform:translateX(6px)}
+    75%{color:#d00000; transform:translateX(-4px)}
+    100%{color:#ff4040; transform:translateX(0)}
+  }
+
+  /* Blood splatter (per kill) */
+  .splatter{
+    position:absolute; width:140px; height:140px;
+    background:url('https://i.imgur.com/DyZwW8H.png') center/contain no-repeat;
+    pointer-events:none; opacity:0; transform:scale(.2) rotate(0);
+    animation:splat .95s ease-out forwards; mix-blend-mode:screen;
+  }
+  @keyframes splat{
+    0%{opacity:0; transform:scale(.2) rotate(0deg)}
+    50%{opacity:1; transform:scale(1.25) rotate(16deg)}
+    100%{opacity:.9; transform:scale(1) rotate(-12deg)}
+  }
+
+  /* Winner sequence */
+  #blood-lens{
+    position:fixed; inset:0; background:url('https://i.imgur.com/DyZwW8H.png') center/cover no-repeat;
+    opacity:0; z-index:9998; animation:bloodFade 2.8s ease forwards;
+  }
+  @keyframes bloodFade{ 0%{opacity:0} 20%{opacity:1} 80%{opacity:1} 100%{opacity:0} }
+
+  #winner-overlay{
+    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.92); color:gold; font-weight:900; text-align:center;
+    text-shadow:0 0 20px #700, 0 0 40px #400; opacity:0; z-index:9999; animation:fadeIn 1.3s ease forwards;
+  }
+  @keyframes fadeIn{ to{opacity:1} }
+  .crown{ font-size: clamp(56px, 12vw, 120px); animation:pulse 1.5s infinite; }
+  @keyframes pulse{ 0%{transform:scale(1)} 50%{transform:scale(1.18)} 100%{transform:scale(1)} }
+  .winner-name{ font-size: clamp(26px, 5.5vw, 46px); margin-top:10px; }
+
+  /* Header */
+  .hdr{
+    position:absolute; left:18px; top:6px; z-index:2; display:flex; gap:10px; align-items:center; pointer-events:none;
+  }
+  .hdr h1{
+    margin:0; color:#e21; text-shadow:0 0 12px #420; letter-spacing:.5px;
+    font-size: clamp(20px, 3.6vw, 30px);
+  }
+  .sub{ color:#bbb; font-size:.9rem; }
+
+</style>
+</head>
+<body>
+  <!-- Background fallback preloader -->
+  <script>
+    (function(){
+      const test = new Image();
+      test.src = "https://i.ibb.co/dP4R4kq/gladiator-arena-bg.jpg";
+      test.onerror = ()=> document.body.classList.add('fallback');
+    })();
+  </script>
+
+  <div class="wash"></div>
+
+  <div class="hdr">
+    <h1>Battle Royale of Shame</h1>
+    <div class="sub">Gladiator arena • random & gory • 1st = winner, 10th = first out</div>
+  </div>
+
+  <div class="layout">
+    <!-- ARENA -->
+    <div class="arena" id="arena"></div>
+
+    <!-- SCOREBOARD PANEL -->
+    <aside class="panel">
+      <div class="panel-header">
+        <div class="title">Scoreboard</div>
+        <div class="controls">
+          <button id="startBtn" class="btn">Start</button>
+          <button id="resetBtn" class="btn secondary">Reset</button>
+        </div>
+      </div>
+      <div class="ranks" id="ranks"></div>
+      <div class="log" id="log" aria-live="polite"></div>
+    </aside>
+  </div>
+
+<script>
+/* ===========================
+   Setup & State
+=========================== */
+const FIGHTERS = [
+  "Kidd", "Neal", "Smith", "Wright", "Meeks",
+  "Shrew", "Shinn", "Daughtry", "BB", "LB"
+];
+let alive = [];
+let eliminatedOrder = [];      // order they die (first here ends 10th)
+let running = false;
+let timer = null;
+
+const arena = document.getElementById('arena');
+const ranksBox = document.getElementById('ranks');
+const logBox = document.getElementById('log');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+startBtn.onclick = ()=> { if(!running){ startBattle(); } };
+resetBtn.onclick = resetBattle;
+
+resetBattle();
+
+/* ===========================
+   Core Flow
+=========================== */
+function resetBattle(){
+  running=false; clearTimeout(timer);
+  arena.innerHTML=''; logBox.innerHTML='';
+  ranksBox.innerHTML='';
+
+  alive = [...FIGHTERS];
+  eliminatedOrder = [];
+  placeFighters();
+  renderRanksPreview(); // start with empty preview
+  startBtn.disabled = false;
+}
+
+function startBattle(){
+  running = true;
+  startBtn.disabled = true;
+  scheduleTurn();
+}
+
+function scheduleTurn(){
+  if(!running) return;
+  const delay = 900 + Math.random()*1600;  // pace
+  timer = setTimeout(runTurn, delay);
+}
+
+function runTurn(){
+  if(alive.length <= 1){ finishBattle(); return; }
+
+  const attacker = pick(alive);
+  let victim = pick(alive);
+  if(attacker === victim){ scheduleTurn(); return; }
+
+  // Gory methods & weapons (random)
+  const weapons = [
+    "rusted machete", "spiked shield", "jagged spear",
+    "broken rebar", "cleavers", "chain", "cinder block", "nail-studded bat"
+  ];
+  const endings = [
+    `splits ${victim}'s helm — crimson rains.`,
+    `smashes ${victim} into the stone — bones snap.`,
+    `impales ${victim} through the ribs — wet gurgle.`,
+    `buries steel in ${victim} — red mist.`,
+    `hacks ${victim} down — gore everywhere.`,
+    `wraps the chain tight — silence follows.`,
+    `crushes ${victim}'s skull — the arena trembles.`,
+    `boots ${victim} onto the spikes — a final scream.`
+  ];
+  const method = endings[Math.floor(Math.random()*endings.length)];
+  const line = `<b>${attacker}</b> with a ${pick(weapons)} ${method}`;
+
+  // Visual splatter at victim tile
+  splatterAt(victim);
+
+  // Log entry with flash & auto-scroll
+  log(line);
+
+  // Remove victim & update preview ranks
+  eliminate(victim);
+
+  scheduleTurn();
+}
+
+function finishBattle(){
+  clearTimeout(timer);
+  if(alive.length === 1){
+    const champ = alive[0];
+    const tile = tileOf(champ);
+    if(tile) tile.classList.add('crowned');
+
+    // Build final ranks: champ first, then reverse of eliminated order
+    const finalRanks = [champ, ...eliminatedOrder.slice().reverse()];
+    renderRanks(finalRanks);
+
+    // Winner cinematic
+    winnerSequence(champ);
+
+    log(`🏆 <b>${champ}</b> stands alone — crowned in ruin.`);
+  }else{
+    renderRanks(eliminatedOrder.slice().reverse());
+  }
+  running=false; startBtn.disabled=false;
+}
+
+/* ===========================
+   Arena & Visuals
+=========================== */
+function placeFighters(){
+  const W = arena.clientWidth, H = arena.clientHeight;
+  alive.forEach(name=>{
+    const node = document.createElement('div');
+    node.className = 'fighter';
+    node.dataset.name = name;
+    node.textContent = name === 'Kidd' ? 'Kidd 👩‍🎤' : name;
+    node.style.left = clamp(Math.random()*(W-90), 6, W-90) + 'px';
+    node.style.top  = clamp(Math.random()*(H-90), 6, H-90) + 'px';
+    arena.appendChild(node);
+    setTimeout(()=> drift(node), 80+Math.random()*500);
+  });
+}
+
+function drift(node){
+  if(!node.isConnected) return;
+  const x = parseFloat(node.style.left)||0;
+  const y = parseFloat(node.style.top)||0;
+  const nx = x + (Math.random()*2-1)*18;
+  const ny = y + (Math.random()*2-1)*18;
+  const maxX = arena.clientWidth - 86;
+  const maxY = arena.clientHeight - 86;
+  node.style.left = clamp(nx, 6, maxX) + 'px';
+  node.style.top  = clamp(ny, 6, maxY) + 'px';
+  setTimeout(()=>drift(node), 700 + Math.random()*900);
+}
+
+function tileOf(name){
+  return arena.querySelector(`.fighter[data-name="${name}"]`);
+}
+
+function splatterAt(name){
+  const t = tileOf(name);
+  if(!t) return;
+  const aRect = arena.getBoundingClientRect();
+  const r = t.getBoundingClientRect();
+  const s = document.createElement('div');
+  s.className='splatter';
+  s.style.left = (r.left - aRect.left - 22) + 'px';
+  s.style.top  = (r.top  - aRect.top  - 22) + 'px';
+  arena.appendChild(s);
+  setTimeout(()=> s.remove(), 1600);
+}
+
+function winnerSequence(name){
+  const blood = document.createElement('div');
+  blood.id = 'blood-lens';
+  document.body.appendChild(blood);
+  setTimeout(()=>{
+    const overlay = document.createElement('div');
+    overlay.id = 'winner-overlay';
+    overlay.innerHTML = `<div class="crown">👑</div><div class="winner-name">${name} is the Champion!</div>`;
+    document.body.appendChild(overlay);
+  }, 2800);
+}
+
+/* ===========================
+   Ranks & Log
+=========================== */
+function renderRanksPreview(){
+  ranksBox.innerHTML = '';
+  FIGHTERS.forEach((n,i)=>{
+    const row = document.createElement('div');
+    row.className='rank';
+    row.innerHTML = `<span>${i+1}.</span><span>${n === 'Kidd' ? 'Kidd 👩‍🎤' : n}</span>`;
+    ranksBox.appendChild(row);
+  });
+}
+
+function renderRanks(list){
+  ranksBox.innerHTML = '';
+  list.forEach((n,i)=>{
+    const row = document.createElement('div');
+    const pos = i+1;
+    let cls = 'rank';
+    if(i===0) cls += ' winner';
+    if(eliminatedOrder.includes(n)) cls += ' elim';
+    row.className = cls;
+    const crown = i===0 ? ' 👑' : '';
+    row.innerHTML = `<span>${pos}.</span><span>${(n==='Kidd'?'Kidd 👩‍🎤':n)}${crown}</span>`;
+    ranksBox.appendChild(row);
+  });
+}
+
+function eliminate(name){
+  // remove tile
+  const t = tileOf(name);
+  if(t) t.remove();
+  // update arrays
+  alive = alive.filter(n=>n!==name);
+  eliminatedOrder.push(name);
+  // live partial ranks: winner unknown yet, show eliminated at bottom in reverse of death order so far
+  const preview = [...alive, ...eliminatedOrder.slice().reverse()];
+  renderRanks(preview);
+}
+
+function log(html){
+  const p = document.createElement('div');
+  p.className='log-entry flash';
+  p.innerHTML = html;
+  logBox.appendChild(p);
+  // auto-scroll
+  logBox.scrollTop = logBox.scrollHeight;
+  setTimeout(()=> p.classList.remove('flash'), 750);
+}
+
+/* ===========================
+   Utils
+=========================== */
+function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function clamp(v,min,max){ return Math.min(max, Math.max(min,v)); }
+</script>
+</body>
+</html>
